@@ -99,6 +99,9 @@ export function buildSuggestions(
       date: dayDate(tripStartDate, slot.day),
       time: `${slot.start} – ${slot.end}`,
       label: slot.label,
+      day: slot.day,
+      // The AI writes "Afternoon, day 1": the card shows the day on its own line
+      part: slot.label.replace(/[\s,·-]*\bday\s*\d+\s*$/i, "").trim(),
       options: toOptions(row.options).sort((a, b) => a.id.localeCompare(b.id)).map((o) => toSuggestionOption(o, nameOf)),
       messages: myMessages.filter((m) => m.option_set_id === row.id).map(toInterviewMessage),
       ...(row.status === "voting" && voting ? { ballot: toBallot(row, voting) } : {}),

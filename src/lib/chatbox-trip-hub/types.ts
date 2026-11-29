@@ -70,6 +70,8 @@ export interface SuggestionSet {
   date: string;                     // "Sat, Nov 21"
   time: string;                     // "14:00 – 17:30"
   label: string;                    // "Afternoon, day 1"
+  day: number;                      // trip day, 1 = first day
+  part: string;                     // the label without its ", day N": "Afternoon", "Lunch"
   options: SuggestionOption[];
   messages: InterviewMessage[];     // my private exchange with WayWay about THIS set
   ballot?: Ballot;                  // only while voting
