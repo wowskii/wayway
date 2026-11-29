@@ -10,7 +10,8 @@ import "server-only";
 //        propose  a new time: the previous pending proposal is cancelled, the new one saved
 //                 (slot_proposals, "pending") and WayWay asks the group to confirm or change it
 //        confirm / change  the time is agreed (by ANY member): proposal "confirmed" -> ③
-//   ③ options for the agreed slot: filterSpotsForTrip (Henry) -> generateOptions (Simon, AI) ->
+//   ③ options for the agreed slot: filterSpotsForTrip (Henry) minus the taken spots (taken-spots.ts:
+//      itinerary + other open sets) -> generateOptions (Simon, AI) ->
 //      buildOptions (Henry) -> a new option set (round 1, collecting feedback, one round to answer)
 //      -> writeMessage("options_round") (Simon, AI). It then shows up in Spot Suggestions.
 //
@@ -19,7 +20,7 @@ import "server-only";
 import type { TimeSlot } from "@/contracts/contract";
 import { getWayWayAI } from "@/lib/ai/wayway";
 import { MAX_CHAT_LENGTH } from "@/lib/chatbox-chat/client";
-import { loadContext, localTime, postAsWayWay, postMessage, roundMs, type Context } from "@/lib/chatbox-rounds/service";
+import { loadContext, localTime, postAsWayWay, postMessage, roundMs, spotsFor, type Context } from "@/lib/chatbox-rounds/service";
 import { toSlot } from "@/lib/chatbox-trip-hub/suggestions";
 import type { Json } from "@/lib/db/database.types";
 import { toChatMessage } from "@/lib/db/mappers";
@@ -140,7 +141,8 @@ async function createOptions(admin: Admin, ctx: Context, slot: TimeSlot) {
   const { generate } = getWayWayAI();
   let gen;
   try {
-    gen = await generate({ trip: ctx.trip, slot, allowedSpots: ctx.allowedSpots, recentChat: ctx.recentChat });
+    // Without the spots already in the itinerary or in another open set (full list if too few are left)
+    gen = await generate({ trip: ctx.trip, slot, allowedSpots: spotsFor(ctx, slot), recentChat: ctx.recentChat });
   } catch (err) {
     if (!(err instanceof AIOutputError)) throw err;
     console.warn("[wayway] generateOptions failed:", err.kind, err.errors);   // Simon: no fallback here, the route answers
