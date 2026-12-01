@@ -198,6 +198,8 @@ The model made mistakes in every run, yet no unsafe option reached the group: th
 ## Team
 Group 5, Human-AI Interaction & Collaboration 2026.
 
+**Members:** Simon Gelbart · Quentin Tallot · 蘇英傑 · 劉奕宏
+
 | Role | Area |
 |---|---|
 | 1 · Frontend: entry & chat | Web skeleton, accounts, trip creation, onboarding interview UI, group chat |
