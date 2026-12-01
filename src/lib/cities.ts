@@ -83,6 +83,13 @@ export function formatMoney(amount: number, currency = "JPY"): string {
   }
 }
 
+/** "45 min", "1 h", "1 h 30 min": a visit length. */
+export function formatDuration(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
+}
+
 /** Distance in km (flat approximation, fine inside a city). */
 export const kmBetween = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) =>
   Math.hypot((a.lat - b.lat) * 111, (a.lng - b.lng) * 111 * Math.cos((a.lat * Math.PI) / 180));

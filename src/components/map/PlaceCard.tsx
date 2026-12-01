@@ -4,7 +4,7 @@
 //   Below: Google's data, loaded on click (photo, rating, description, hours of the trip day, reviews).
 // Attribution (Google's terms): review authors and photo authors are named and linked, and the
 // Google content is labelled as coming from Google.
-import { formatMoney } from "@/lib/cities";
+import { formatDuration, formatMoney } from "@/lib/cities";
 import type { PlaceDetails } from "@/lib/places/types";
 import type { PlanStop } from "@/lib/itinerary/view";
 
@@ -30,7 +30,7 @@ export function PlaceCard({ stop, currency, osm, place, tripDate, weekdayIndex, 
   const facts = [
     CATEGORY[spot.category] ?? spot.category,
     spot.price > 0 ? `≈ ${formatMoney(spot.price, currency)} per person` : "Free",
-    `usually ${duration(spot.durationMin)}`,
+    `usually ${formatDuration(spot.durationMin)}`,
   ];
 
   return (
@@ -150,8 +150,3 @@ function Stars({ value, small }: { value: number; small?: boolean }) {
   );
 }
 
-function duration(min: number) {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
-}

@@ -64,7 +64,13 @@ export function GroupChat({
   }, [onWayWayUpdate]);
 
   const addMessage = useCallback((m: ChatMessage) => {
-    setMessages((list) => (list.some((x) => x.id === m.id) ? list : [...list, m].sort(byTime)));
+    setMessages((list) => {
+      if (list.some((x) => x.id === m.id)) return list;
+      // My own message came back through Realtime before send() finished (an @WayWay message waits
+      // for the AI's reply): it replaces its "Sending…" copy, so the message is not shown twice.
+      const temp = list.find((x) => x.id.startsWith("temp-") && x.senderId === m.senderId && x.text === m.text);
+      return [...list.filter((x) => x !== temp), m].sort(byTime);
+    });
     if (m.senderId === WAYWAY_SENDER_ID && m.optionSetId) updateRef.current?.();
   }, []);
 
@@ -175,10 +181,19 @@ export function GroupChat({
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;   // typing Chinese / Japanese: the keys belong to the IME
-    if (e.key === "Tab" && !e.shiftKey && offerWayWay) {
-      e.preventDefault();                   // complete the mention instead of leaving the box
-      insertWayWay();
-      return;
+    if (e.key === "Tab" && !e.shiftKey) {
+      // Tab asks WayWay: completes a half-typed "@wa…", or adds "@WayWay " at the start of the message.
+      // Once the message already mentions WayWay, Tab moves focus as usual (keyboard users can still leave the box).
+      if (offerWayWay) {
+        e.preventDefault();
+        insertWayWay();
+        return;
+      }
+      if (!mentionsWayWay(draft)) {
+        e.preventDefault();
+        askWayWay();
+        return;
+      }
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -264,7 +279,7 @@ export function GroupChat({
           <button
             type="button"
             onClick={askWayWay}
-            title="Ask WayWay (adds @WayWay to your message)"
+            title="Ask WayWay (adds @WayWay to your message) · Tab"
             className="h-11 shrink-0 rounded-full border border-brand/40 bg-brand-soft px-3 text-sm font-semibold text-brand transition-colors hover:bg-brand hover:text-white"
           >
             @WayWay
@@ -278,7 +293,7 @@ export function GroupChat({
               if (e.target.value.trim()) sendTyping();
             }}
             onKeyDown={onKeyDown}
-            placeholder="Message… @WayWay for help"
+            placeholder="Message… (press Tab to ask @WayWay)"
             aria-label="Message to your group"
             rows={1}
             maxLength={MAX_CHAT_LENGTH}

@@ -8,9 +8,10 @@ import "server-only";
 //        member's browser asks at the same second. A failed change is retried after claimMs().
 //     round 1 or 2 -> next round
 //       ② read the round's private reactions (private_messages.reactions) and critiques (votes)
-//       ③ filterSpotsForTrip (Henry) -> pickCandidate (Simon) -> reviseOptions (Simon, AI)
+//       ③ filterSpotsForTrip (Henry) minus the taken spots (taken-spots.ts) -> pickCandidate (Simon)
+//          -> reviseOptions (Simon, AI)
 //          -> buildOptions([...kept, ...new], ...) (Henry) -> new A / B / C
-//       ④ round + 1, new options, deadline = now + one round (30 min; 30 s with the mock AI)
+//       ④ round + 1, new options, deadline = now + one round (30 min; 30 s with short rounds)
 //       ⑤ writeMessage("next_round") (Simon, AI) -> WayWay's message in the group chat
 //     round 3 -> final vote
 //       ② startPoll (Henry) checks every option is still safe -> status "voting", vote deadline
@@ -28,9 +29,9 @@ import "server-only";
 //
 // Uses the admin client for the writes and for every member's private data (the AI needs it):
 // server only, and nothing private goes back to the browser.
-import { LEVEL_VALUE, SETTINGS, type ChatMessage, type OptionReaction, type OptionSet, type SatisfactionLevel, type Vote } from "@/contracts/contract";
+import { LEVEL_VALUE, SETTINGS, type ChatMessage, type OptionReaction, type OptionSet, type SatisfactionLevel, type TimeSlot, type Vote } from "@/contracts/contract";
 import { getRoundAI, isMockAI } from "@/lib/ai/rounds";
-import { loadSuggestions, toOptions, toSlot } from "@/lib/chatbox-trip-hub/suggestions";
+import { loadSuggestions, OPEN_STATUSES, toOptions, toSlot } from "@/lib/chatbox-trip-hub/suggestions";
 import type { Json, Tables } from "@/lib/db/database.types";
 import { toChatMessage, toItineraryItem, toMemberProfile, toTrip } from "@/lib/db/mappers";
 import { loadOwnMember } from "@/lib/interview/service";
@@ -41,22 +42,35 @@ import {
 import { spotsForCity } from "@/lib/cities";
 import { EVIDENCE, SPOT_INDEX, SPOTS_BY_ID } from "@/lib/logic/dataset";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { itinerarySpotIds, optionSpotIds, spotsAvoidingTaken, type TakenSpots } from "./taken-spots";
 import type { NextRoundResult } from "./types";
 import { pickCandidate, withReactions, type MemberReaction, type MessageKind } from "../../../wayway-ai/lib/ai";
 
-// How long things last. ONE switch for everything: WAYWAY_AI_MODE in .env.local.
-//   real (contract SETTINGS)                       mock (local testing)
+// How long things last: WAYWAY_ROUND_TIME in .env.local ("short" or "normal").
+// Not set: follows WAYWAY_AI_MODE (mock -> short, real -> normal), so real AI + short rounds is
+// WAYWAY_AI_MODE=real + WAYWAY_ROUND_TIME=short.
+//   normal (contract SETTINGS)                     short (testing)
 //   round            30 min (roundTimeoutMin)      30 s
 //   final vote       30 min (same as a round)      30 s
 //   vote extension   +30 min (voteExtensionMin)    +30 s   not enough votes at the deadline, once
 //   tie revote       30 min (roundTimeoutMin)      30 s    a perfect tie, once
-// The extension and the revote are timed inside Henry's advancePoll (real durations); in mock mode
-// closeVote() replaces that deadline with MOCK_STEP_MS. Henry's code is not changed.
-const MOCK_STEP_MS = 30_000;
-export const roundMs = () => (isMockAI() ? MOCK_STEP_MS : SETTINGS.roundTimeoutMin * 60_000);
+// The extension and the revote are timed inside Henry's advancePoll (real durations); with short
+// rounds closeVote() replaces that deadline with SHORT_STEP_MS. Henry's code is not changed.
+const SHORT_STEP_MS = 30_000;
+export function isShortRounds(): boolean {
+  const time = process.env.WAYWAY_ROUND_TIME;
+  if (!time) return isMockAI();
+  if (time === "short") return true;
+  if (time === "normal") return false;
+  throw new Error(`Unknown WAYWAY_ROUND_TIME "${time}" (use "short" or "normal", or leave it empty).`);
+}
+export const roundMs = () => (isShortRounds() ? SHORT_STEP_MS : SETTINGS.roundTimeoutMin * 60_000);
 const voteMs = roundMs;
 // A round change claimed by a request that then crashed is retried after this (longer than the AI takes).
-const claimMs = () => (isMockAI() ? 10_000 : 90_000);
+// Must stay under a short round: the browser treats a deadline closer than this as a claim (useRoundAdvance).
+// Real AI + short rounds: 20 s. If the AI is slower, a second request may redo the AI work, but only one
+// saves (every save checks the round / status).
+const claimMs = () => (isMockAI() ? 10_000 : isShortRounds() ? 20_000 : 90_000);
 const RECENT_CHAT = 20;
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -132,11 +146,12 @@ export async function advanceExpiredRounds(tripId: string): Promise<NextRoundRes
 // Everything the AI and the logic need about the trip (server only: contains private data)
 // ---------------------------------------------------------------------------
 export async function loadContext(admin: Admin, tripId: string) {
-  const [{ data: tripRow }, { data: memberRows }, { data: chatRows }, { data: itemRows }] = await Promise.all([
+  const [{ data: tripRow }, { data: memberRows }, { data: chatRows }, { data: itemRows }, { data: openSetRows }] = await Promise.all([
     admin.from("trips").select("*").eq("id", tripId).single(),
     admin.from("trip_members").select("*").eq("trip_id", tripId).order("joined_at"),
     admin.from("chat_messages").select("*").eq("trip_id", tripId).order("created_at", { ascending: false }).limit(RECENT_CHAT),
     admin.from("itinerary_items").select("day, start_time, end_time, spot_id, branches").eq("trip_id", tripId),
+    admin.from("option_sets").select("id, options").eq("trip_id", tripId).in("status", [...OPEN_STATUSES]),
   ]);
   if (!tripRow) throw new Error("Trip not found");
   const ids = (memberRows ?? []).map((m) => m.id);
@@ -148,7 +163,13 @@ export async function loadContext(admin: Admin, tripId: string) {
   const members = (memberRows ?? []).map((m) =>
     toMemberProfile(m, privRows?.find((p) => p.member_id === m.id), stateRows?.find((s) => s.member_id === m.id)),
   );
-  const spentByMember = spentFromItinerary((itemRows ?? []).map(toItineraryItem), ids, SPOTS_BY_ID);
+  const items = (itemRows ?? []).map(toItineraryItem);
+  const spentByMember = spentFromItinerary(items, ids, SPOTS_BY_ID);
+  // Spots already in the itinerary or on the cards of a set being decided: not proposed again (taken-spots.ts)
+  const takenSpots: TakenSpots = {
+    itinerary: itinerarySpotIds(items),
+    bySet: new Map((openSetRows ?? []).map((r) => [r.id, optionSpotIds(toOptions(r.options))])),
+  };
   return {
     trip: toTrip(tripRow, members),
     members,
@@ -157,10 +178,18 @@ export async function loadContext(admin: Admin, tripId: string) {
     credits: Object.fromEntries((stateRows ?? []).map((s) => [s.member_id, s.fairness_credits])),
     spentByMember,
     // Only the spots of the trip's city (src/lib/cities.ts): Tokyo by default.
+    // Hard constraints only; spotsFor() also removes the taken spots before an AI step.
     allowedSpots: filterSpotsForTrip(spotsForCity(tripRow.city), members, { evidence: EVIDENCE, spentByMember }).allowed,
+    takenSpots,
   };
 }
 export type Context = Awaited<ReturnType<typeof loadContext>>;
+
+/** The spots the AI may use for this slot: allowedSpots minus the itinerary's stops and the OTHER open
+ *  sets' spots (ownSetId: the set being revised keeps its own). Full list if fewer than 3 would be left. */
+export function spotsFor(ctx: Context, slot: TimeSlot, ownSetId?: string) {
+  return spotsAvoidingTaken(ctx.allowedSpots, ctx.takenSpots, slot, ctx.trip, ownSetId);
+}
 
 // ---------------------------------------------------------------------------
 // Round 1 or 2 -> next round
@@ -180,7 +209,7 @@ async function nextRound(admin: Admin, ctx: Context, row: OptionSetRow, now: num
   const ai = getRoundAI();
   const candidate = pickCandidate(previousOptions);
   const rev = await ai.revise({
-    trip: ctx.trip, slot, allowedSpots: ctx.allowedSpots, recentChat: ctx.recentChat,
+    trip: ctx.trip, slot, allowedSpots: spotsFor(ctx, slot, row.id), recentChat: ctx.recentChat,
     previousOptions, candidate, reactions, critiques,
   });
   const kept = rev.kept.length ? rev.kept : previousOptions;
@@ -199,7 +228,8 @@ async function nextRound(admin: Admin, ctx: Context, row: OptionSetRow, now: num
 
   // ④ Save the new round (still only if this request owns the change)
   const round = row.round + 1;
-  const deadline = new Date(now + roundMs()).toISOString();
+  // From now, not from the request start: the AI above may take a while (matters with 30 s rounds)
+  const deadline = new Date(Date.now() + roundMs()).toISOString();
   const { data: saved } = await admin
     .from("option_sets")
     .update({ round, options: options as unknown as NonNullable<Json>, candidate_option_id: candidateId, round_deadline: deadline })
@@ -207,6 +237,8 @@ async function nextRound(admin: Admin, ctx: Context, row: OptionSetRow, now: num
     .eq("round", row.round)
     .select("id");
   if (!saved?.length) return false;
+  // The same context serves the other sets ending now: they must avoid this set's NEW spots
+  ctx.takenSpots.bySet.set(row.id, optionSpotIds(options));
 
   // ⑤ Tell the group
   await postMessage(admin, ctx, row.id, "next_round", {
@@ -266,7 +298,7 @@ async function closeVote(admin: Admin, ctx: Context, row: OptionSetRow, now: num
   // Still open: not enough votes (extended once) or a perfect tie (revote). One UPDATE, no transaction needed.
   if (after.outcome === "open") {
     const update = optionSetUpdate(after);
-    if (isMockAI()) update.vote_deadline = new Date(now + MOCK_STEP_MS).toISOString();   // mock: +30 s, not +30 min
+    if (isShortRounds()) update.vote_deadline = new Date(Date.now() + SHORT_STEP_MS).toISOString();   // +30 s, not +30 min
     const { data: saved } = await admin
       .from("option_sets")
       .update(update)

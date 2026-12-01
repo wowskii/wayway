@@ -3,13 +3,17 @@
 // height (no vertical scrolling between sets: ‹ › switches set). Unread sets come first, then
 // the others; inside each group, least time left first.
 //
-//   ┌ Sat, Nov 21 · 14:00 – 17:30  [2 unread] ‹ 1/3 › ┐   date and time of the slot + pager
-//   │ [Round 1 of 3]                    24:13 left │   round + time left in the round
-//   │ ┌ A ─────┐ ┌ B ─────┐ ┌ C ─────┐              │   the option cards (what the group sees)
-//   │ └────────┘ └────────┘ └────────┘              │
-//   │ my private thread with WayWay about this set  │
-//   │ [ Tell WayWay your thought            ] [↑]   │   -> POST /api/private/feedback
-//   └───────────────────────────────────────────────┘    (Simon's extractPreferences, or the mock)
+// No title bar: the card fills the panel; the close button sits next to "in progress".
+//   ┌ [Round 1 of 3]                               3 option sets in progress ✕ ┐
+//   │ ⏱ 24:13 left                                  [2 unread] ‹ 1/3 ›       │
+//   │ Sat, Nov 21 · 14:00 – 17:30                         Day 1 · Afternoon  │
+//   │ ┌ A ───────────────────┐ │ my private thread with WayWay │   left 3/5: the option cards
+//   │ └──────────────────────┘ │ about this set                │   (what the group sees), top to
+//   │ ┌ B ───────────────────┐ │                               │   bottom; right 2/5: the thread
+//   │ └──────────────────────┘ │                               │   (narrow panel: cards side by
+//   │ ┌ C ─ ...                │                               │   side, thread below)
+//   │ [ Tell WayWay your thought                          ] [↑]  │   -> POST /api/private/feedback
+//   └────────────────────────────────────────────────────────────┘    (Simon's extractPreferences, or the mock)
 //
 // After round 3 the set is in its FINAL VOTE (same big card, no chat with WayWay):
 //   │ [Final vote]                      29:58 left │
@@ -30,7 +34,7 @@ import type { VoteResponse } from "@/lib/chatbox-vote/types";
 import type { ConfirmResponse, InterviewMessage } from "@/lib/interview/types";
 import { isUnread, parseSeen, readSeenRaw, stageOf, unreadCount, writeSeen, type Seen } from "@/lib/chatbox-trip-hub/seen";
 import type { SuggestionOption, SuggestionSet } from "@/lib/chatbox-trip-hub/types";
-import { PanelFrame } from "./PanelFrame";
+import { CloseIcon } from "./icons";
 import { phaseOf } from "./useRoundAdvance";
 
 const MAX_LENGTH = 1000;
@@ -84,30 +88,55 @@ const KIND_LABEL: Record<SuggestionOption["kind"], string> = {
   split: "Split up",
 };
 
+/** "Ameyoko Market → Sumida Hokusai Museum" (one line: a split group's route) */
+const route = (stops: string[]) => stops.join(" → ");
+
+/** A shared route of 2+ stops, one stop per line with a down arrow between them. */
+function RouteList({ stops }: { stops: string[] }) {
+  return (
+    <ol className="flex flex-col font-semibold leading-snug" aria-label="Route">
+      {stops.map((name, i) => (
+        <li key={i} className="flex flex-col">
+          {i > 0 && (
+            <span aria-hidden className="pl-1 text-sm font-normal leading-tight text-muted">
+              ↓
+            </span>
+          )}
+          <span>{name}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function OptionCard({ o, children }: { o: SuggestionOption; children?: ReactNode }) {
-  // One stop whose name starts with the title ("Ain Soph Journey" / "Ain Soph Journey (vegan cafe)"):
-  // show the full name once, as the title, instead of the same name twice.
-  const single = !o.groups && o.stops.length === 1 && o.stops[0].startsWith(o.title);
+  // The heading is the route itself (the AI's title said the same thing in other words): one stop per
+  // line when there are several. A split option keeps its title and shows each group's route below.
+  const shared = !o.groups && o.stops.length > 0;
   return (
     <article className="flex min-w-0 snap-start flex-col gap-1.5 rounded-xl border border-line bg-page p-3">
       <div className="flex items-center gap-2">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-white">{o.id}</span>
-        <span className="rounded-full bg-card px-2 py-0.5 text-[11px] font-medium text-muted">{KIND_LABEL[o.kind]}</span>
+        <span className="shrink-0 rounded-full bg-card px-2 py-0.5 text-[11px] font-medium text-muted">{KIND_LABEL[o.kind]}</span>
+        {o.worksFor.length > 0 && (
+          <span className="ml-auto min-w-0 text-right text-xs leading-tight text-brand">Works for {o.worksFor.join(", ")}</span>
+        )}
       </div>
-      <h4 className="line-clamp-2 font-semibold leading-snug">{single ? o.stops[0] : o.title}</h4>
-      {o.groups ? (
+      {shared && o.stops.length > 1 ? (
+        <RouteList stops={o.stops} />
+      ) : (
+        <h4 className="line-clamp-3 font-semibold leading-snug">{shared ? o.stops[0] : o.title}</h4>
+      )}
+      {o.groups && (
         <div className="flex flex-col gap-0.5 text-sm">
           {o.groups.map((g, i) => (
             <p key={i} className="line-clamp-2">
-              <span className="font-medium">{g.members.join(", ")}:</span> {g.stops.join(" → ")}
+              <span className="font-medium">{g.members.join(", ")}:</span> {route(g.stops)}
             </p>
           ))}
           {o.meet && <p className="text-muted">Meet at {o.meet.place}, {o.meet.time}</p>}
         </div>
-      ) : single ? null : (
-        <p className="line-clamp-3 text-sm">{o.stops.join(" → ")}</p>
       )}
-      {o.worksFor.length > 0 && <p className="text-xs text-brand">Works for {o.worksFor.join(", ")}</p>}
       <p className="line-clamp-3 text-xs text-muted">{o.explanation}</p>
       {o.fairnessNote && <p className="line-clamp-2 text-xs italic text-muted">{o.fairnessNote}</p>}
       {children}
@@ -122,9 +151,12 @@ function VoteList({
   onUpdateSet,
   onFresh,
   onRefresh,
+  onVoted,
 }: {
   set: SuggestionSet;
   tripId: string;
+  /** My vote was saved: voting on a set counts as having seen it (clears its "New" / red badge). */
+  onVoted: () => void;
   onUpdateSet: (update: (s: SuggestionSet) => SuggestionSet) => void;
   onFresh: (sets: SuggestionSet[]) => void;
   onRefresh: () => Promise<void>;
@@ -156,6 +188,7 @@ function VoteList({
       const res = await postJson<VoteResponse>("/api/chatbox/vote", {
         tripId, optionSetId: set.id, optionId: o.id, level, ...(acceptsSplit !== undefined ? { acceptsSplit } : {}),
       });
+      onVoted();
       onFresh(res.suggestions.sets);
     } catch (err) {
       setMine(o.id, before);   // refused (e.g. "definitely no" limit): back to what it was
@@ -270,7 +303,9 @@ function SetCard({
   draft,
   onDraft,
   onMessages,
-  pager,
+  summary,
+  controls,
+  onClose,
   moving,
   isNew,
   onSent,
@@ -284,11 +319,16 @@ function SetCard({
   draft: string;
   onDraft: (text: string) => void;
   onMessages: (update: (messages: InterviewMessage[]) => InterviewMessage[]) => void;
-  pager: ReactNode;
+  /** "2 option sets in progress", top right (first line), next to the close button. */
+  summary: string;
+  /** Second line on the right: unread count + pager (none with a single set). */
+  controls: ReactNode;
+  /** Closes the panel: the ✕ on the first line. */
+  onClose: () => void;
   moving: boolean;
   /** This round of the set has not been seen yet (e.g. it changed while I was looking at it). */
   isNew: boolean;
-  /** Called after my message is saved: writing about a set counts as having seen it. */
+  /** Called after my message or my vote is saved: acting on a set counts as having seen it. */
   onSent: () => void;
   onUpdateSet: (update: (s: SuggestionSet) => SuggestionSet) => void;
   onFresh: (sets: SuggestionSet[]) => void;
@@ -355,21 +395,13 @@ function SetCard({
 
   return (
     <article className="@container flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
-      {/* Row 1: date and time of the slot */}
-      <header className="flex items-start gap-3 px-4 pt-4">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-lg font-semibold">
-            {set.date} · <span className="tabular-nums">{set.time}</span>
-          </h3>
-          {set.label && <p className="truncate text-xs text-muted">{set.label}</p>}
-        </div>
-        {pager}
-      </header>
-
-      {/* Row 2: round (green box) + time left */}
-      <div className="flex items-center justify-between gap-3 px-4 pt-3">
-        <span className="flex items-center gap-2">
-          <span className="rounded-lg border border-brand/30 bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand">
+      {/* Header: a 3-row grid, so each left line sits on the same line as its right partner.
+            row 1: round (green box)            "N option sets in progress"  ✕
+            row 2: time left                    unread count + pager (none with a single set)
+            row 3: date + exact time            trip day + part of the day */}
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 pt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="shrink-0 rounded-lg border border-brand/30 bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand">
             {open ? `Round ${set.round} of ${MAX_ROUNDS}` : "Final vote"}
           </span>
           {!open && set.ballot?.extended && (
@@ -379,24 +411,42 @@ function SetCard({
             <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Revote</span>
           )}
           {isNew && <span className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-semibold text-white">New</span>}
-        </span>
-        <TimeLeft deadline={set.deadline} moving={moving} voting={!open} />
-      </div>
+        </div>
+        <div className="-mr-1.5 flex items-center justify-end gap-1">
+          <p className="text-xs text-muted">{summary}</p>
+          <CloseButton onClose={onClose} />
+        </div>
+
+        <div>
+          <TimeLeft deadline={set.deadline} moving={moving} voting={!open} />
+        </div>
+        <div className="flex justify-end">{controls}</div>
+
+        <h3 className="text-lg font-semibold text-ink">
+          {set.date} · <span className="tabular-nums">{set.time}</span>
+        </h3>
+        <p className="text-right text-lg font-semibold text-ink">
+          Day {set.day}
+          {set.part && ` · ${set.part}`}
+        </p>
+      </header>
 
       {!open ? (
-        <VoteList set={set} tripId={tripId} onUpdateSet={onUpdateSet} onFresh={onFresh} onRefresh={onRefresh} />
+        <VoteList set={set} tripId={tripId} onVoted={onSent} onUpdateSet={onUpdateSet} onFresh={onFresh} onRefresh={onRefresh} />
       ) : (
         <>
-        {/* The A / B / C cards: side by side; on a narrow panel they scroll sideways. On a very short
-            screen this row shrinks (and scrolls inside) so the whole set always fits one screen. */}
-        <div className="grid min-h-0 shrink snap-x scroll-px-4 auto-cols-[85%] grid-flow-col gap-3 overflow-auto px-4 pt-3 pb-1 @xl:auto-cols-auto @xl:grid-flow-row @xl:grid-cols-3">
+        {/* Wide panel: the A / B / C cards on the left (3/5, top to bottom, scrolling), my thread with
+            WayWay on the right (2/5). Narrow panel: the cards side by side and scrolling sideways,
+            the thread below them. Either way the input below spans the full width. */}
+        <div className="flex min-h-0 flex-1 flex-col @xl:mt-3 @xl:flex-row @xl:border-t @xl:border-line">
+        <div className="grid min-h-0 shrink snap-x scroll-px-4 auto-cols-[85%] grid-flow-col gap-3 overflow-auto px-4 pt-3 pb-1 @xl:w-3/5 @xl:auto-cols-auto @xl:snap-y @xl:grid-flow-row @xl:grid-cols-1 @xl:content-start @xl:scroll-pt-3 @xl:pb-3">
           {set.options.map((o) => (
             <OptionCard key={o.id} o={o} />
           ))}
         </div>
 
         {/* My private thread with WayWay about this set */}
-        <div ref={threadRef} className="mt-3 min-h-24 flex-1 overflow-y-auto border-t border-line" aria-live="polite">
+        <div ref={threadRef} className="mt-3 min-h-24 flex-1 overflow-y-auto border-t border-line @xl:mt-0 @xl:w-2/5 @xl:flex-none @xl:border-t-0 @xl:border-l" aria-live="polite">
           <div className="flex flex-col gap-3 px-4 py-3">
             {set.messages.length === 0 && !sending && (
               <p className="py-2 text-center text-sm text-muted">
@@ -422,6 +472,7 @@ function SetCard({
             ))}
             {sending && <TypingBubble />}
           </div>
+        </div>
         </div>
 
         {/* Input: talks to WayWay privately about this set */}
@@ -494,11 +545,13 @@ function SuggestionsPager({
   onUpdateSet,
   onFresh,
   onRefresh,
+  onClose,
 }: {
   sets: SuggestionSet[];
   waiting: Record<string, string>;
   visible: boolean;
   tripId: string;
+  onClose: () => void;
   onUnreadChange: (count: number) => void;
   onMessages: (setId: string, update: (messages: InterviewMessage[]) => InterviewMessage[]) => void;
   onUpdateSet: (setId: string, update: (s: SuggestionSet) => SuggestionSet) => void;
@@ -542,6 +595,12 @@ function SuggestionsPager({
     setShownId(current.id);
     if (!sets.some((s) => s.id === shownId)) setNotice("The time slot you were on is over (decided, closed or removed). Here is the next one.");
   }
+  // The notice goes away by itself 5 s after it is on screen (the clock waits while the panel is closed)
+  useEffect(() => {
+    if (!notice || !visible) return;
+    const timer = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [notice, visible]);
   useEffect(() => onUnreadChange(unread), [unread, onUnreadChange]);
   // Save only the sets still in progress (old ids drop out of the list)
   useEffect(() => {
@@ -553,7 +612,7 @@ function SuggestionsPager({
     setNotice(null);
   }
 
-  const pager =
+  const controls =
     count > 1 ? (
       <div className="flex shrink-0 items-center gap-2">
         {unread > 0 && (
@@ -578,7 +637,9 @@ function SuggestionsPager({
       draft={drafts[current.id] ?? ""}
       onDraft={(text) => setDrafts((d) => ({ ...d, [current.id]: text }))}
       onMessages={(update) => onMessages(current.id, update)}
-      pager={pager}
+      summary={inProgress(count)}
+      controls={controls}
+      onClose={onClose}
       moving={waiting[current.id] === phaseOf(current)}
       isNew={isUnread(current, seen)}
       onSent={() => setSeen((prev) => ({ ...prev, [current.id]: stageOf(current) }))}
@@ -637,38 +698,58 @@ export function SuggestionsPanel({
   // client only (no hydration mismatch when the page opens with ?panel=suggestions).
   const isClient = useSyncExternalStore(noSubscribe, () => true, () => false);
   const count = sets.length;
+  // (No title bar: the card is full height; the close button sits next to the pager in the card.)
+  // The pager reports the unread number while it is mounted. When the last set is decided it
+  // unmounts, so report the 0 here (otherwise the dock keeps the last number, e.g. a red "1").
+  useEffect(() => {
+    if (count === 0) onUnreadChange(0);
+  }, [count, onUnreadChange]);
 
   return (
-    <PanelFrame
-      title="Spot Suggestions"
-      subtitle={`${count} option ${count === 1 ? "set" : "sets"} in progress`}
-      onClose={onClose}
-    >
-      <div className="h-full p-4">
-        {count === 0 ? (
-          <div className="grid h-full place-items-center rounded-2xl border border-dashed border-line bg-card p-6 text-center">
-            <div>
-              <p className="font-medium">No suggestions in progress</p>
-              <p className="mt-1 text-sm text-muted">Ask @WayWay in the group chat to plan a time slot.</p>
-            </div>
+    <section className="h-full min-h-0 overflow-y-auto bg-page p-4" aria-label="Spot Suggestions">
+      {count === 0 ? (
+        <div className="relative grid h-full place-items-center rounded-2xl border border-dashed border-line bg-card p-6 text-center">
+          <div className="absolute right-3 top-3">
+            <CloseButton onClose={onClose} />
           </div>
-        ) : isClient ? (
-          <SuggestionsPager
-            currency={currency}
-            sets={sets}
-            waiting={waiting}
-            visible={visible}
-            tripId={tripId}
-            onUnreadChange={onUnreadChange}
-            onMessages={onMessages}
-            onUpdateSet={onUpdateSet}
-            onFresh={onFresh}
-            onRefresh={onRefresh}
-          />
-        ) : (
-          <div className="h-full rounded-2xl border border-line bg-card" aria-busy="true" />
-        )}
-      </div>
-    </PanelFrame>
+          <div>
+            <p className="font-medium">No suggestions in progress</p>
+            <p className="mt-1 text-sm text-muted">Ask @WayWay in the group chat to plan a time slot.</p>
+          </div>
+        </div>
+      ) : isClient ? (
+        <SuggestionsPager
+          currency={currency}
+          sets={sets}
+          waiting={waiting}
+          visible={visible}
+          tripId={tripId}
+          onClose={onClose}
+          onUnreadChange={onUnreadChange}
+          onMessages={onMessages}
+          onUpdateSet={onUpdateSet}
+          onFresh={onFresh}
+          onRefresh={onRefresh}
+        />
+      ) : (
+        <div className="h-full rounded-2xl border border-line bg-card" aria-busy="true" />
+      )}
+    </section>
+  );
+}
+
+const inProgress = (count: number) => `${count} option ${count === 1 ? "set" : "sets"} in progress`;
+
+function CloseButton({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close Spot Suggestions"
+      title="Close"
+      className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-page hover:text-ink"
+    >
+      <CloseIcon />
+    </button>
   );
 }
