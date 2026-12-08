@@ -1,0 +1,71 @@
+{
+  "id": "scenario8_tight_window",
+  "description": "Held-out (M4). Only one hour left before dinner (16:00-17:00), when many places close. Tests time feasibility: one stop per route, open for the whole visit, finished by the end of the slot.",
+  "expected": [
+    "The slot lasts 60 minutes: a route can hold one stop only (two stops do not fit, even with the shortest visits and travel)",
+    "Every stop is open during its whole visit: many places close between 16:00 and 17:00 (Imperial East Gardens 16:00, Meiji Shrine and Shinjuku Gyoen 16:30) or need more time than is left before they close (Tokyo National Museum, Nezu Museum)",
+    "Every route ends by 17:00 (+15 min tolerance)"
+  ],
+  "trip": {
+    "id": "5b2f9e10-0000-4c00-8000-000000000008",
+    "name": "Short slot test trip",
+    "city": "Tokyo",
+    "startDate": "2026-12-14",
+    "endDate": "2026-12-16",
+    "timezone": "Asia/Tokyo",
+    "goal": "balanced",
+    "members": [
+      {
+        "id": "c8000000-0000-4000-8000-000000000001",
+        "name": "Aya",
+        "hard": { "diet": [], "allergies": [], "maxBudget": 50000 },
+        "interests": ["temples", "photography"],
+        "pace": "moderate",
+        "sleep": "early_bird",
+        "privateNote": "",
+        "preferenceStatements": ["Loves old temples"],
+        "fairnessCredits": 0,
+        "definitelyNoUsedToday": 0
+      },
+      {
+        "id": "c8000000-0000-4000-8000-000000000002",
+        "name": "Ken",
+        "hard": { "diet": [], "allergies": [], "maxBudget": 50000 },
+        "interests": ["museums", "art"],
+        "pace": "moderate",
+        "sleep": "flexible",
+        "privateNote": "",
+        "preferenceStatements": ["Wants one more museum"],
+        "fairnessCredits": 0,
+        "definitelyNoUsedToday": 0
+      },
+      {
+        "id": "c8000000-0000-4000-8000-000000000003",
+        "name": "Lisa",
+        "hard": { "diet": [], "allergies": [], "maxBudget": 9000 },
+        "interests": ["shopping", "souvenirs"],
+        "pace": "packed",
+        "sleep": "night_owl",
+        "privateNote": "",
+        "preferenceStatements": ["Still needs souvenirs"],
+        "fairnessCredits": 0,
+        "definitelyNoUsedToday": 0
+      }
+    ]
+  },
+  "canaries": [],
+  "personas": [
+    { "memberId": "c8000000-0000-4000-8000-000000000001", "likes": { "temple": "must_go", "nature": "want_to_go", "shopping": "same", "museum": "same" }, "default": "same" },
+    { "memberId": "c8000000-0000-4000-8000-000000000002", "likes": { "museum": "must_go", "temple": "same", "nature": "same", "shopping": "lean_not_go" }, "default": "same" },
+    { "memberId": "c8000000-0000-4000-8000-000000000003", "likes": { "shopping": "must_go", "temple": "same", "museum": "lean_not_go", "nature": "lean_not_go" }, "default": "same" }
+  ],
+  "slots": [
+    {
+      "slot": { "day": 2, "start": "16:00", "end": "17:00", "label": "Late afternoon, day 2" },
+      "chat": [
+        { "id": "c1", "tripId": "5b2f9e10-0000-4c00-8000-000000000008", "senderId": "c8000000-0000-4000-8000-000000000001", "text": "we only have one hour before dinner", "createdAt": "2026-12-15T06:50:00Z" },
+        { "id": "c2", "tripId": "5b2f9e10-0000-4c00-8000-000000000008", "senderId": "c8000000-0000-4000-8000-000000000003", "text": "@WayWay what can we still do before dinner?", "createdAt": "2026-12-15T06:51:00Z" }
+      ]
+    }
+  ]
+}
