@@ -15,6 +15,7 @@
     "test:logic": "tsx --test src/lib/logic/__tests__/*.test.ts",
     "eval:offline": "tsx eval/offline.ts",
     "eval:ai": "tsx --env-file-if-exists=.env.local eval/run-ai.ts",
+    "eval:e2e": "tsx --env-file-if-exists=.env.local eval/run-e2e-chat.ts",
     "eval:aggregate": "tsx eval/aggregate.ts",
     "smoke:ai": "tsx --conditions=react-server --env-file-if-exists=.env.local eval/smoke-ai.ts",
     "check:google": "node --env-file=.env.local scripts/check-google-usage.mjs",
